@@ -175,6 +175,14 @@ func (a *app) loraInUseLocked(target string) string {
 		rc := resolveClean(p)
 		return c == cleanTarget || c == realTarget || rc == cleanTarget || rc == realTarget
 	}
+	usesAdapter := func(values map[string]string) bool {
+		for _, path := range profiles.LoraPaths(values) {
+			if matches(path) {
+				return true
+			}
+		}
+		return false
+	}
 	for _, other := range a.names() {
 		if !a.uses(other) {
 			continue
@@ -184,7 +192,7 @@ func (a *app) loraInUseLocked(target string) string {
 			continue
 		}
 		eff, _ := a.values(data)
-		if p := strings.TrimSpace(eff["lora"]); p != "" && p != "off" && matches(p) {
+		if usesAdapter(eff) {
 			return other
 		}
 	}
@@ -193,7 +201,7 @@ func (a *app) loraInUseLocked(target string) string {
 	if a.engineRunningLocked() {
 		if data, err := os.ReadFile(filepath.Join(a.dir, profiles.ActiveFile)); err == nil {
 			eff, _ := a.values(data)
-			if p := strings.TrimSpace(eff["lora"]); p != "" && p != "off" && matches(p) {
+			if usesAdapter(eff) {
 				if active := profiles.Active(a.dir); active != "" {
 					return active
 				}
@@ -341,8 +349,7 @@ func (a *app) listLocalLoras(arch, profileName, weightsPath, modelID string) map
 			continue
 		}
 		eff, _ := a.values(data)
-		p := strings.TrimSpace(eff["lora"])
-		if p != "" && p != "off" {
+		for _, p := range profiles.LoraPaths(eff) {
 			clean := normalizeLoraPath(p)
 			usedBy[clean] = append(usedBy[clean], name)
 		}

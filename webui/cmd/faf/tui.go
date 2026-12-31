@@ -638,8 +638,8 @@ func (t *tui) refresh(ctx context.Context) {
 			w := resolveWeightsPath(vals["weights"], t.modelsDir)
 			fs.WeightsBytes = memusage.StatFileBytes(w)
 			fs.VisionBytes = memusage.ResolveVisionBytes(vals["vision"], w)
-			if ld := strings.TrimSpace(vals["lora"]); ld != "" && !strings.EqualFold(ld, "off") {
-				fs.LoraBytes = memusage.LoraBF16Bytes(filepath.Join(memusage.ExpandHome(ld), "adapter_model.safetensors"))
+			for _, ld := range profiles.LoraPaths(vals) {
+				fs.LoraBytes += memusage.LoraBF16Bytes(filepath.Join(memusage.ExpandHome(ld), "adapter_model.safetensors"))
 			}
 			if ng := memusage.ExpandHome(vals["ngram"]); ng != "" {
 				fs.NgramBytes = memusage.StatFileBytes(ng)

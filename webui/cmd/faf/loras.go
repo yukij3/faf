@@ -122,8 +122,13 @@ func loraScanDirs(o globalOpts) (managedRoot string, scanDirs []string) {
 type activeLoraStatus struct {
 	profile  string
 	loraDir  string
+	headDir  string
 	running  bool
 	supKnown bool
+}
+
+func (s activeLoraStatus) uses(dir string) bool {
+	return dir != "" && (dir == s.loraDir || dir == s.headDir)
 }
 
 var loraConfAliases = map[string]string{"lm-head-lora": "lora"}
@@ -149,7 +154,11 @@ func loraActiveStatus(ctx context.Context, o globalOpts) activeLoraStatus {
 	var st activeLoraStatus
 	st.profile = profiles.Active(o.profiles)
 	if data, err := os.ReadFile(filepath.Join(o.profiles, profiles.ActiveFile)); err == nil {
-		if p := strings.TrimSpace(profiles.ParseConf(string(data), loraConfAliases)["lora"]); p != "" && p != "off" {
+		values := profiles.ParseConf(string(data), loraConfAliases)
+		if p := strings.TrimSpace(values["lora-head"]); p != "" && p != "off" {
+			st.headDir = normalizeLoraPath(p)
+		}
+		if p := strings.TrimSpace(values["lora"]); p != "" && p != "off" {
 			st.loraDir = normalizeLoraPath(p)
 		}
 		if st.profile == "" {
@@ -180,7 +189,7 @@ func loraProfileRefs(o globalOpts) map[string][]string {
 		if err != nil {
 			continue
 		}
-		if p := strings.TrimSpace(profiles.ParseConf(string(data), loraConfAliases)["lora"]); p != "" && p != "off" {
+		for _, p := range profiles.LoraPaths(profiles.ParseConf(string(data), loraConfAliases)) {
 			clean := normalizeLoraPath(p)
 			refs[clean] = append(refs[clean], name)
 		}
@@ -195,7 +204,7 @@ func loraProfileRefs(o globalOpts) map[string][]string {
 // profile's LoRA remains protected as a safety guard.
 func loraInUseMap(ctx context.Context, o globalOpts) func(dir string) []string {
 	act := loraActiveStatus(ctx, o)
-	if act.loraDir == "" || (act.supKnown && !act.running) {
+	if (act.loraDir == "" && act.headDir == "") || (act.supKnown && !act.running) {
 		return func(string) []string { return nil }
 	}
 	label := act.profile
@@ -203,7 +212,7 @@ func loraInUseMap(ctx context.Context, o globalOpts) func(dir string) []string {
 		label = profiles.ActiveFile
 	}
 	return func(dir string) []string {
-		if normalizeLoraPath(dir) == act.loraDir {
+		if act.uses(normalizeLoraPath(dir)) {
 			return []string{label}
 		}
 		return nil
@@ -285,7 +294,7 @@ func cmdLorasList(ctx context.Context, o globalOpts, args []string) int {
 	for _, e := range entries {
 		norm := loras.NormalizePath(e.Path)
 		mark := " "
-		if act.loraDir != "" && norm == act.loraDir {
+		if act.uses(norm) {
 			mark = "*"
 		}
 		compat := "incompat"
@@ -304,7 +313,7 @@ func cmdLorasList(ctx context.Context, o globalOpts, args []string) int {
 		if len(e.InUse) > 0 {
 			extra = "  in_use=" + strings.Join(e.InUse, ",")
 		}
-		if act.loraDir != "" && norm == act.loraDir {
+		if act.uses(norm) {
 			if act.supKnown && act.running {
 				extra += " [running]"
 			} else if !act.supKnown || act.running {

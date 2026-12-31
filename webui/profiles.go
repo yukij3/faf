@@ -1028,7 +1028,7 @@ func (a *app) deleteModelFolderLocked(dir string, ignoreProfile ...string) error
 		}
 		oeff, _ := a.values(odata)
 		if other != skipProf {
-			if ol := strings.TrimSpace(oeff["lora"]); ol != "" && ol != "off" {
+			for _, ol := range profiles.LoraPaths(oeff) {
 				if matchesSubtree(normalizeLoraPath(ol), false) {
 					return fail(http.StatusConflict, "%s references a LoRA in this directory; update the profile first", other)
 				}
@@ -1048,7 +1048,10 @@ func (a *app) deleteModelFolderLocked(dir string, ignoreProfile ...string) error
 			if label == "" {
 				label = profiles.ActiveFile
 			}
-			if ol := strings.TrimSpace(aeff["lora"]); ol != "" && ol != "off" && matchesSubtree(normalizeLoraPath(ol), false) {
+			for _, ol := range profiles.LoraPaths(aeff) {
+				if !matchesSubtree(normalizeLoraPath(ol), false) {
+					continue
+				}
 				return fail(http.StatusConflict, "%s is using a LoRA in this directory; stop the engine first", label)
 			}
 			if err := checkRunningPaths(label, aeff); err != nil {

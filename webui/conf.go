@@ -76,6 +76,7 @@ var mtpCalibrationOptions = map[string]bool{
 
 var optionGroupOverrides = map[string]string{
 	"lora":            "Model Files & Binary Formats",
+	"lora-head":       "Model Files & Binary Formats",
 	"lora-scale":      "Model Files & Binary Formats",
 	"prefix-index":    "Persistent Multi-Tier Prompt Cache",
 	"mtp-speculative": "Multi-Token Prediction (MTP) Speculative Drafting",

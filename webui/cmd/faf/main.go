@@ -1620,7 +1620,10 @@ func checkModelDirDeleteSafe(profDir, modelsDir, target string) error {
 	}
 	checkConf := func(label string, data []byte, isActive bool) error {
 		kv := profiles.ParseConf(string(data), map[string]string{"lm-head-lora": "lora"})
-		if l := strings.TrimSpace(kv["lora"]); l != "" && l != "off" && matchesSubtree(l) {
+		for _, l := range profiles.LoraPaths(kv) {
+			if !matchesSubtree(l) {
+				continue
+			}
 			return fmt.Errorf("%s references a LoRA in %s", label, filepath.Base(cleanTarget))
 		}
 		if !isActive {

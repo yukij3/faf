@@ -190,3 +190,14 @@ func LoadHelpOptionsWithModelsDir(checker, modelsDir string) ([]Option, map[stri
 	}
 	return options, aliases, nil
 }
+
+// LoraPaths returns all enabled adapter paths in an effective profile.
+func LoraPaths(values map[string]string) []string {
+	var paths []string
+	for _, key := range []string{"lora", "lora-head"} {
+		if p := strings.TrimSpace(values[key]); p != "" && p != "off" {
+			paths = append(paths, p)
+		}
+	}
+	return paths
+}

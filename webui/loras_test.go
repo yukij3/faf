@@ -451,6 +451,19 @@ func TestLoraNormalizeAndMissingSafetensors(t *testing.T) {
 	}
 }
 
+func TestPairedHeadInUse(t *testing.T) {
+	a := newTestLoraApp(t, "")
+	a.target = "pair"
+	head := filepath.Join(a.loras.managedRoot(a), "head")
+	data := []byte("lora = /models/hidden\nlora-head = " + head + "\n")
+	if err := os.WriteFile(filepath.Join(a.dir, "pair.conf"), data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.loraInUseLocked(head); got != "pair" {
+		t.Fatalf("head used by %q", got)
+	}
+}
+
 func TestLoraDownloadRefusesCollisionOverwrite(t *testing.T) {
 	weights := makeValidSafetensors(t)
 	cfg := []byte(`{"peft_type":"LORA","r":8,"lora_alpha":16,"bias":"none","target_modules":["q_proj"]}`)
