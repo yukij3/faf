@@ -457,7 +457,7 @@ void Mistral5Model::set_lora(const LoraAdapter &adapter) {
     LoraDevice dev = upload_hidden_lora_device(*upload_src, native_spec, n_sub);
     LmHeadLoraDev lm_dev;
     if (const LoraModule *lm = adapter.find_lm_head())
-        lm_dev = upload_lm_head_lora_dev(*lm, adapter.scale, adapter.fingerprint, dims_.d, dims_.vocab,
+        lm_dev = upload_lm_head_lora_dev(*lm, adapter.head_scale(), adapter.fingerprint, dims_.d, dims_.vocab,
                                          adapter.source, adapter.base_model);
     lora_ = std::move(dev);
     if (lm_dev.rank > 0) lm_head_lora_ = std::move(lm_dev);

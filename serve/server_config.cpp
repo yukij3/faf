@@ -502,6 +502,8 @@ std::vector<ConfigOption> faf_server_options(const std::string &models_dir) {
          "y = W*x + scale*B*(A*x) in FP32 FMA at run time without modifying quantized weights. Hidden-layer LoRAs "
          "keep Split-RaBitQ enabled; lm_head LoRA disables Split-RaBitQ fail-closed. MTP drafts remain frozen "
          "(verify always decides every token). off = none (exact Bit-ID)"},
+        {"lora-head", K::PathOrOff, 0, 0, "off",
+         "optional lm_head-only PEFT directory alongside a hidden-only lora; shares lora-scale"},
         {"lora-scale", K::Number, 0, 8, "1",
          "PEFT LoRA strength: multiplies the adapter's lora_alpha / r (rsLoRA: / sqrt(r)). 0 = exact Bit-ID no-op "
          "(adapter is still validated at startup); ignored while lora = off"},

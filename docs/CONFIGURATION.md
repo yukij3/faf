@@ -53,6 +53,7 @@ The engine **never silently ignores unknown or invalid configuration options**. 
 | `vision` | `PathOrOff` | Path to `vision.faf` / `vision.strixw`, `on`, `off` | `off` | Enables multimodal vision encoder (accepts `data:` URL images). Set an explicit path to the vision weights file (e.g. `/models/.../vision.faf`). Legacy `on` loads sibling `vision.faf` beside `--weights`, or `vision.strixw` fallback on Qwen models. When `off`, image parts return HTTP 400 and vision kernels are not loaded. |
 | `vision-preprocess-limit` | `Int` | `1` to `16` | `2` | Maximum concurrent images processed (decode, resize, patch tensor pack) across request threads. Protects against host RAM memory spikes. Requests exceeding the limit receive a retryable HTTP 503. |
 | `lora` | `PathOrOff` | Adapter directory, `off` | `off` | PEFT LoRA adapter directory (`adapter_config.json` + `adapter_model.safetensors`). Deprecated alias: `lm-head-lora`. Applies `y = W*x + scale*B*(A*x)` in FP32 FMA at run time without modifying quantized weights or MTP drafts. Supports `lm_head` and multi-layer linear targets across `qwen4exp`, `qwen4moe`, and `mistral5`. Hidden-layer LoRAs keep Split-RaBitQ enabled; `lm_head` LoRA disables Split-RaBitQ fail-closed. `off` = exact Bit-ID no-op. See Section 7. |
+| `lora-head` | `PathOrOff` | Adapter directory, `off` | `off` | Optional second PEFT adapter targeting only `lm_head`. Requires a hidden-only `lora`. Each uses its own rank and alpha with the same `lora-scale`. |
 | `lora-scale` | `Number` | `0` to `8.0` | `1` | Strength multiplier on the adapter's own `lora_alpha / r` (rsLoRA: `/ sqrt(r)`). Deprecated alias: `lm-head-lora-scale`. `0` = exact Bit-ID no-op (adapter is still validated at startup); ignored while `lora = off`. |
 
 ---
@@ -654,6 +655,8 @@ lora-scale = 1          # optional; e.g. 0.8 for a weaker fix
 | `Qwen 3.8 Flash Next` (`qwen4exp`) | [LPFchan/Qwen3.8-Flash-Next-Multilingual-Fix-LoRA](https://huggingface.co/LPFchan/Qwen3.8-Flash-Next-Multilingual-Fix-LoRA) | `[29, 2560]` | `e66439a633dba399c5556fb728da58d96ea8a637c1833fe1ee075370ca3461a9` |
 
 Download only the `peft/` directory (14.5 MB): `hf download LPFchan/Qwen4-35B-A3B-Multilingual-Fix-LoRA --include "peft/*" --local-dir /models/loras/Qwen4-35B-A3B-Multilingual-Fix-LoRA`. The `.gguf` file in the same repository is llama.cpp's format and is refused with a pointer to `peft/`.
+
+For Qwen4, pair a hidden adapter with a separate output head by setting `lora = /models/Baguvics` and `lora-head = /models/LPFchan/peft`. Both directories must contain a PEFT configuration and weights. If both declare a base model, the names must match. The cache key includes both adapters. Use `lora-scale = 0` to validate both and bypass their deltas.
 
 ### 7.1 Where the Delta Is Applied
 - **Run time, never merged.** Quantized weights (`Q8` / `Q6` / `Q4` / `HT3` / `HT4`) are kept intact as loaded. Adding `scale * B * (A * x)` in FP32 FMA at run time keeps the adapter a clean switch.

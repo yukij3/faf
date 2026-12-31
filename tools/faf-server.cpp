@@ -781,8 +781,11 @@ int run_with_arch(const ServerSettings &settings, const std::string &weights, co
     uint64_t lora_est_device_bytes = 0;
     uint64_t lora_est_host_bytes = 0;
     uint64_t lora_est_scratch_bytes = 0;
-    if (!lora_path.empty()) {
-        LoraAdapter adapter = load_lora(lora_path, lora_strength);
+    if (!lora_path.empty() || !settings.text("lora-head").empty()) {
+        LoraAdapter adapter = load_lora_pair(lora_path, settings.text("lora-head"), lora_strength);
+        if (adapter.separate_head_rank)
+            slog(LogLevel::Info, "startup: lora-head rank=%lld scale=%.6g",
+                 (long long)adapter.separate_head_rank, (double)adapter.head_scale());
         if (!adapter.is_noop()) {
             lora_est_host_bytes = adapter.host_bytes();
             lora_est_device_bytes = adapter.estimated_device_bytes();
@@ -1446,8 +1449,11 @@ int run_mistral5(const ServerSettings &settings, const std::string &weights, con
     const double m5_lora_strength = settings.number("lora-scale");
     std::optional<LoraAdapter> m5_full_lora;
     uint64_t m5_lora_dev_b = 0, m5_lora_host_b = 0, m5_lora_scr_b = 0;
-    if (!m5_lora_path.empty()) {
-        LoraAdapter adapter = load_lora(m5_lora_path, m5_lora_strength);
+    if (!m5_lora_path.empty() || !settings.text("lora-head").empty()) {
+        LoraAdapter adapter = load_lora_pair(m5_lora_path, settings.text("lora-head"), m5_lora_strength);
+        if (adapter.separate_head_rank)
+            slog(LogLevel::Info, "startup: lora-head rank=%lld scale=%.6g",
+                 (long long)adapter.separate_head_rank, (double)adapter.head_scale());
         if (!adapter.is_noop()) {
             m5_lora_host_b = adapter.host_bytes();
             m5_lora_dev_b = adapter.estimated_device_bytes();

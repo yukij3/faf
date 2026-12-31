@@ -801,4 +801,27 @@ LoraAdapter load_lora(const std::string &path, double strength) {
     return out;
 }
 
+LoraAdapter load_lora_pair(const std::string &path, const std::string &head_path, double strength) {
+    FAF_CHECK(!path.empty(), "lora-head requires a hidden-layer lora");
+    LoraAdapter adapter = load_lora(path, strength);
+    if (head_path.empty()) return adapter;
+    FAF_CHECK(!adapter.has_lm_head(), "lora already targets lm_head, cannot add lora-head");
+    LoraAdapter head = load_lora(head_path, strength);
+    FAF_CHECK(head.has_lm_head() && head.modules.size() == 1, "lora-head must target only lm_head");
+    FAF_CHECK(adapter.base_model.empty() || head.base_model.empty() || adapter.base_model == head.base_model,
+              "LoRA base models differ: ", adapter.base_model, " and ", head.base_model);
+    if (adapter.base_model.empty()) adapter.base_model = head.base_model;
+
+    const uint64_t fingerprints[] = {adapter.fingerprint, head.fingerprint};
+    adapter.fingerprint = adapter.is_noop() ? 0 : faf_hash64(fingerprints, sizeof fingerprints);
+    adapter.source += " + " + head.source;
+    adapter.separate_head_rank = head.rank;
+    adapter.separate_head_scale = head.scale;
+    adapter.rounded += head.rounded;
+    adapter.max_rounding = std::max(adapter.max_rounding, head.max_rounding);
+    adapter.target_modules.push_back("lm_head");
+    adapter.modules.insert(adapter.modules.begin(), std::move(head.modules.front()));
+    return adapter;
+}
+
 }  // namespace faf

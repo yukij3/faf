@@ -628,6 +628,19 @@ void test_general_lora_refusals() {
     for (double s : {-1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
         expect_error("bad strength", [&] { load_lora(good, s); }, {"strength"});
 
+    const auto head = make_adapter(tmp, "pair_head", config_json(1, 3), {
+        {"lm_head.lora_A.weight", "BF16", {1, kD}, bytes_of(bf16_of(std::vector<float>(kD, 1)))},
+        {"lm_head.lora_B.weight", "BF16", {kV, 1}, bytes_of(bf16_of(std::vector<float>(kV, 1)))},
+    });
+    const auto pair = load_lora_pair(good, head, 0.5);
+    FAF_CHECK(pair.modules.size() == 2 && pair.rank == kR && pair.find_lm_head()->rank == 1 &&
+              pair.scale == 1 && pair.head_scale() == 1.5f, "pair lost PEFT normalization");
+    FAF_CHECK(pair.fingerprint != load_lora(good, 0.5).fingerprint &&
+              pair.fingerprint != load_lora_pair(good, head, 1).fingerprint &&
+              load_lora_pair(good, head, 0).fingerprint == 0, "pair fingerprint");
+    expect_error("duplicate head", [&] { load_lora_pair(head, head, 1); }, {"already targets"});
+    expect_error("hidden second", [&] { load_lora_pair(good, good, 1); }, {"only lm_head"});
+
     const std::string big_dir = tmp.path + "/bigcfg";
     fs::create_directories(big_dir);
     write_safetensors(big_dir + "/adapter_model.safetensors", ok);

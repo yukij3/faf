@@ -356,6 +356,12 @@ struct LoraAdapter {
     int64_t rounded = 0;
     float max_rounding = 0.0f;
 
+    // A separate head keeps its own PEFT normalization and rank. Hidden kernels
+    // continue to use the primary adapter's rank and scale.
+    int64_t separate_head_rank = 0;
+    float separate_head_scale = 0.0f;
+    float head_scale() const { return separate_head_rank ? separate_head_scale : scale; }
+
     bool empty() const { return modules.empty(); }
     bool is_noop() const { return empty() || scale == 0.0f; }
 
@@ -405,7 +411,7 @@ struct LoraAdapter {
         if (is_noop() || max_rows <= 0 || slots <= 0 || rank <= 0) return 0;
         const uint64_t u_rows = (uint64_t)max_rows;
         const uint64_t u_slots = (uint64_t)slots;
-        const uint64_t u_rank = (uint64_t)rank;
+        const uint64_t u_rank = (uint64_t)std::max(rank, separate_head_rank);
         FAF_CHECK(u_slots <= std::numeric_limits<uint64_t>::max() / u_rows, "LoRA scratch byte calculation overflow");
         const uint64_t sr = u_slots * u_rows;
         FAF_CHECK(sr <= std::numeric_limits<uint64_t>::max() / u_rank, "LoRA scratch byte calculation overflow");
@@ -423,7 +429,10 @@ struct LoraAdapter {
         const std::string made_for =
             base_model.empty() ? std::string() : " (its adapter_config.json names base model '" + base_model + "')";
         for (const LoraModule &m : modules) {
-            FAF_CHECK(m.rank == rank && m.in_dim >= 1 && m.out_dim >= 1 &&
+            const bool separate = separate_head_rank && lora_target_is_lm_head(m.target);
+            const int64_t expected_rank = separate ? separate_head_rank : rank;
+            FAF_CHECK(expected_rank >= 1 && expected_rank <= kMaxLoraRank &&
+                            m.rank == expected_rank && m.in_dim >= 1 && m.out_dim >= 1 &&
                             (uint64_t)m.rank <= std::numeric_limits<uint64_t>::max() / (uint64_t)m.in_dim &&
                             (uint64_t)m.out_dim <= std::numeric_limits<uint64_t>::max() / (uint64_t)m.rank &&
                             m.a_bf16.size() == (size_t)m.rank * (size_t)m.in_dim &&

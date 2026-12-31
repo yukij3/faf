@@ -21,4 +21,7 @@ namespace faf {
 // validating the adapter directory and files fail-closed.
 LoraAdapter load_lora(const std::string &path, double strength = 1.0);
 
+// Optionally attach a head-only PEFT adapter to a hidden-only adapter.
+LoraAdapter load_lora_pair(const std::string &path, const std::string &head_path, double strength);
+
 }  // namespace faf

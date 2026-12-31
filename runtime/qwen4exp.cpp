@@ -391,7 +391,7 @@ void Qwen4ExpModel::set_lora(const LoraAdapter &adapter) {
         FAF_CHECK(lm_head_.bits != 0 && lm_head_.N() == dims_.vocab && lm_head_.K() == dims_.d, fn, ": the LM head is [",
                   lm_head_.N(), ", ", lm_head_.K(), "] at ", lm_head_.bits, " bits, expected the loaded [", dims_.vocab,
                   ", ", dims_.d, "]");
-        lm_dev = upload_lm_head_lora(*lm, adapter.scale, adapter.fingerprint, dims_.d, dims_.vocab,
+        lm_dev = upload_lm_head_lora(*lm, adapter.head_scale(), adapter.fingerprint, dims_.d, dims_.vocab,
                                      adapter.source, adapter.base_model);
     }
     lora_ = std::move(dev);
