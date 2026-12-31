@@ -129,7 +129,7 @@ func groupOptions(options []option, aliases map[string]string, doc string) []gro
 		}
 		groups = append(groups, group{Title: title, Options: []option{o}})
 	}
-	for _, key := range []string{"lora", "lora-scale", "prefix-index", "mtp-speculative"} {
+	for _, key := range []string{"lora", "lora-head", "lora-scale", "prefix-index", "mtp-speculative"} {
 		placeInGroup(optionGroupOverrides[key], key)
 	}
 	mtpCalib := group{Title: mtpCalibGroupTitle}
