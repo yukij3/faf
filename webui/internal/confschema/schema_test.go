@@ -336,6 +336,9 @@ func TestDisabledReason(t *testing.T) {
 
 func TestFormatSliderValue(t *testing.T) {
 	layout := Get()
+	if _, ok := layout.Sliders["lora-head"]; ok {
+		t.Fatal("lora-head is a path and cannot have a numeric slider")
+	}
 	lora, ok := layout.Sliders["lora-scale"]
 	if !ok {
 		t.Fatal("missing lora-scale slider")

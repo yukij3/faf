@@ -551,11 +551,6 @@
     }
   },
   "sliders": {
-    "lora-head": {
-      "label": "Output head LoRA",
-      "desc": "Optional lm_head-only adapter paired with a hidden-layer LoRA. Both use the same strength.",
-      "wide": true
-    },
     "lora-scale": {
       "mode": "linear",
       "min": 0,
