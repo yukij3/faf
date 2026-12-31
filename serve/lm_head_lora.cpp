@@ -318,7 +318,7 @@ struct TargetNameMap {
     LoraTargetKind kind;
 };
 
-constexpr std::array<TargetNameMap, 64> kAllowedTargetNames = {{
+constexpr std::array<TargetNameMap, 67> kAllowedTargetNames = {{
     {"lm_head", LoraTargetKind::LmHead},
     {"output", LoraTargetKind::LmHead},
     {"q_proj", LoraTargetKind::QProj},
@@ -346,6 +346,9 @@ constexpr std::array<TargetNameMap, 64> kAllowedTargetNames = {{
     {"linear_attn.in_proj_b", LoraTargetKind::InProjB},
     {"linear_attn.in_proj_a", LoraTargetKind::InProjA},
     {"linear_attn.out_proj", LoraTargetKind::OutProj},
+    {"shared_expert.gate_proj", LoraTargetKind::SharedGateProj},
+    {"shared_expert.up_proj", LoraTargetKind::SharedUpProj},
+    {"shared_expert.down_proj", LoraTargetKind::SharedDownProj},
     {"mlp.shared_expert.gate_proj", LoraTargetKind::SharedGateProj},
     {"mlp.shared_expert.up_proj", LoraTargetKind::SharedUpProj},
     {"mlp.shared_expert.down_proj", LoraTargetKind::SharedDownProj},
@@ -414,7 +417,7 @@ struct SubpathMap {
     LoraTargetKind kind;
 };
 
-constexpr std::array<SubpathMap, 47> kLayerSubpaths = {{
+constexpr std::array<SubpathMap, 50> kLayerSubpaths = {{
     {"self_attn.q_proj", LoraTargetKind::QProj},
     {"self_attn.k_proj", LoraTargetKind::KProj},
     {"self_attn.v_proj", LoraTargetKind::VProj},
@@ -428,6 +431,9 @@ constexpr std::array<SubpathMap, 47> kLayerSubpaths = {{
     {"linear_attn.in_proj_b", LoraTargetKind::InProjB},
     {"linear_attn.in_proj_a", LoraTargetKind::InProjA},
     {"linear_attn.out_proj", LoraTargetKind::OutProj},
+    {"shared_expert.gate_proj", LoraTargetKind::SharedGateProj},
+    {"shared_expert.up_proj", LoraTargetKind::SharedUpProj},
+    {"shared_expert.down_proj", LoraTargetKind::SharedDownProj},
     {"mlp.shared_expert.gate_proj", LoraTargetKind::SharedGateProj},
     {"mlp.shared_expert.up_proj", LoraTargetKind::SharedUpProj},
     {"mlp.shared_expert.down_proj", LoraTargetKind::SharedDownProj},

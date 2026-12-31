@@ -723,6 +723,19 @@ void test_hf_m5_and_uniform_patterns() {
         /*gdp_hk=*/1, /*gdp_hv=*/1, /*gdp_dk=*/4, /*gdp_dv=*/4, /*gdp_nh=*/2, /*hf_block_indexed=*/false);
     const auto bf = [&](int64_t n) { return bytes_of(bf16_of(std::vector<float>((size_t)n, 0.25f))); };
 
+    // PEFT configs can omit mlp. while the actual tensor keys retain it.
+    for (const std::string prefix : {"mlp.", ""}) {
+        const std::string cfg = config_json(r, 8, {
+            {"target_modules", R"(["shared_expert.gate_proj","shared_expert.up_proj","shared_expert.down_proj"])"},
+        });
+        const std::string base = "base_model.model.layers.0." + prefix + "shared_expert.gate_proj";
+        const auto adapter = load_lora(make_adapter(tmp, "shared_" + prefix, cfg, {
+            {base + ".lora_A.weight", "BF16", {r, d}, bf(r * d)},
+            {base + ".lora_B.weight", "BF16", {12, r}, bf(12 * r)},
+        }));
+        FAF_CHECK(adapter.modules.at(0).target == LoraTargetKind::SharedGateProj, "wrong shared expert target");
+    }
+
     // 1. Uniform rank_pattern + alpha_pattern + short layer-prefixed target_modules ("2.attention.wo")
     {
         const std::string cfg = config_json(r, 8, {
