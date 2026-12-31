@@ -148,7 +148,20 @@ template <typename Traits>
 std::string QwenSessionBackend<Traits>::state_fingerprint() const {
     const FafFile &f = model_.weights().file();
     // The layout string is long; its hash keeps the fingerprint short (the header holds < 192 chars).
-    const std::string &layout = f.meta("layout");
+    std::string layout = f.meta("layout");
+    // --mtp-from leaves source_fingerprint unchanged. Its metadata describes the file
+    // header, so two revisions at the same path can have identical mtp_source strings.
+    // Fold packed component hashes into the existing fixed-width layout key.
+    const auto source = f.meta().find("mtp_source");
+    if (session_->has_mtp() && source != f.meta().end() && !source->second.empty() &&
+        source->second != "checkpoint") {
+        for (const FafTensor &tensor : f.tensors()) {
+            if (tensor.name.rfind("mtp.", 0) != 0) continue;
+            layout += "|" + tensor.name;
+            for (const FafComponent &component : tensor.components)
+                layout += ":" + std::to_string(component.hash);
+        }
+    }
     // v2: the MTP head's state follows the trunk's when MTP is on ("mtp" - a state from a session without it lacks it).
     // YaRN: the K caches and indexer block keys hold keys rotated with the factor's table, so a state is only valid
     // under the same factor (" yarn<f>"; nothing without YaRN, so the plain entries stay valid).
