@@ -114,6 +114,10 @@ void test_lm_head_lora_options() {
         }
         return false;
     };
+    FAF_CHECK(refused("lora = off\nlora-head = /head\n"), "orphan lora-head must fail before restart");
+    ServerSettings pair(faf_server_options("/models"));
+    pair.load({"--lora-head", "/head", "--lora", "/hidden"});
+    FAF_CHECK(pair.text("lora-head") == "/head", "paired head path");
     FAF_CHECK(refused("lm-head-lora = fix-lora/peft\n"), "a relative adapter path in a config file must be refused");
     FAF_CHECK(refused("lm-head-lora-scale = -0.1\n"), "negative lm-head-lora-scale must be refused");
     FAF_CHECK(refused("lm-head-lora-scale = 100\n"), "lm-head-lora-scale = 100 must be refused");

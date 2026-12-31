@@ -281,6 +281,12 @@ void ServerSettings::load(const std::vector<std::string> &args) {
     }
     for (const auto &p : config_paths_) load_file(p);
     for (const auto &[i, v] : flags) settings_[i] = {v, "flag"};
+    // Validate the effective pair after all file and CLI overrides. cfgcheck
+    // uses the same loader before a profile can replace a running engine.
+    for (const auto &option : options_) {
+        if (option.name == "lora-head" && !text("lora-head").empty())
+            FAF_CHECK(!text("lora").empty(), "lora-head requires a hidden-layer lora");
+    }
 }
 
 const ConfigSetting &ServerSettings::setting(const std::string &name) const { return settings_[index(name, "setting")]; }
