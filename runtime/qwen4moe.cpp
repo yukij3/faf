@@ -3389,8 +3389,8 @@ std::vector<float> Qwen4MoeSession::forward_batch(std::vector<BatchRun> &batch, 
     last_n_logits_ = n_logits;
     const bool cands = cand_n_valid > 0 && n_logits > 0;
     const bool lora = n_logits > 0 && m_.has_lm_head_lora();
-    const bool use_lm_rabitq = cands && m_.has_lm_head_rabitq() && act == Act::BF16 && mask_rows == 0 &&
-                               bias_n == 0 && !lora && n_logits <= kernels::kRabitqMaxBatchT &&
+    const bool use_lm_rabitq = cands && m_.can_use_lm_rabitq() && act == Act::BF16 && mask_rows == 0 &&
+                               bias_n == 0 && n_logits <= kernels::kRabitqMaxBatchT &&
                                [&]() {
                                    const auto &rq = m_.lm_head_rabitq();
                                    const size_t pass_b =
@@ -3441,7 +3441,8 @@ std::vector<float> Qwen4MoeSession::forward_batch(std::vector<BatchRun> &batch, 
             kernels::rabitq_head_forward(logits_src, rq, m_.lm_head().q8, n_logits, std::min(cand_n_valid, rq.N),
                                          rq_k_thr_, rq_margin_, nullptr, nullptr, nullptr, nullptr, nullptr, cd,
                                          nan_ptr, nullptr, rabitq_ws_.get(), rabitq_ws_bytes_, stream_,
-                                         rabitq_umiss_dev_.get(), nullptr, kernels::kRabitqDefaultSurv0Cap,
+                                         rabitq_umiss_dev_.get(), lora ? &lora_rows : nullptr,
+                                         kernels::kRabitqDefaultSurv0Cap,
                                          kernels::kRabitqDefaultSurv1Cap, kernels::kRabitqDefaultSurv2Cap,
                                          rq_seed_clamp_k_);
         }
@@ -4257,7 +4258,8 @@ kernels::LogitsLora Qwen4MoeSession::lm_head_lora_rows(const void *h, int64_t ro
     const size_t need = (size_t)(kMaxLogits * l.rank);
     if (lora_z_.size() < need) lora_z_ = DeviceBuffer<float>(need, "lm_head LoRA z");
     kernels::linear_bf16w(h, l.a_bf16.get(), lora_z_.get(), rows, l.rank, m_.dims().d, m_.act(), Act::F32, stream_);
-    return {l.b_bf16.get(), l.b_t_bf16.get(), l.vocab, lora_z_.get(), l.rank, l.scale};
+    return {l.b_bf16.get(), l.b_t_bf16.get(), l.vocab, lora_z_.get(), l.rank, l.scale,
+            l.class_ids.get(), l.class_b.get(), l.classes};
 }
 
 std::vector<uint16_t> Qwen4MoeSession::capture_calibration_hidden_states(const std::vector<int32_t> &prompt_ids,

@@ -72,6 +72,11 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # API only need the headers and __HIP_PLATFORM_AMD__. gfx1151 is the only
 # shipping target; gfx1100 exists only as a local dev-loop build for
 # correctness checks (xtx-dev preset).
+option(FAF_EXPERIMENTAL_RABITQ_LORA "Qwen Split-RaBitQ with repeated lm_head LoRA rows" OFF)
+if(FAF_EXPERIMENTAL_RABITQ_LORA)
+    add_compile_definitions(FAF_EXPERIMENTAL_RABITQ_LORA)
+endif()
+
 set(FAF_GPU_ARCH "gfx1151" CACHE STRING "Device code target (gfx1151 ships; gfx1100 = local dev only)")
 string(FIND "${CMAKE_CXX_COMPILER}" "${FAF_ROCM_ROOT}/" faf_compiler_at)
 if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "Clang" OR NOT faf_compiler_at EQUAL 0)

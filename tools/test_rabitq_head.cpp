@@ -82,9 +82,11 @@ struct TestRefs {
 
 TestRefs run_full_q8_ref(const DeviceBuffer<uint16_t> &d_x, const Q8Device &d_w, int64_t T, int64_t n_valid,
                          const DeviceBuffer<float> &d_inv_T, const DeviceBuffer<uint32_t> &d_err,
-                         const DeviceBuffer<kernels::EmbeddingError> &d_emb, hipStream_t stream) {
+                         const DeviceBuffer<kernels::EmbeddingError> &d_emb, hipStream_t stream,
+                         const kernels::LogitsLora *lora = nullptr) {
     DeviceBuffer<float> d_logits(static_cast<size_t>(T * d_w.N), "ref_logits");
     kernels::linear_q8(d_x.get(), d_w.view(), d_logits.get(), T, kernels::Act::BF16, kernels::Act::F32, stream);
+    if (lora) kernels::logits_lora(d_logits.get(), T, d_w.N, d_w.N, *lora, stream);
     DeviceBuffer<kernels::LogitCand> d_cands(static_cast<size_t>(T * kernels::kLogitCands), "ref_cands");
     DeviceBuffer<uint32_t> d_nan(static_cast<size_t>(T), "ref_nan");
     const size_t tws_b = kernels::logits_topk_workspace_bytes(T, n_valid);
@@ -104,7 +106,8 @@ TestRefs run_full_q8_ref(const DeviceBuffer<uint16_t> &d_x, const Q8Device &d_w,
 void verify_config(const Q8Device &d_w, const DeviceBuffer<uint16_t> &d_x, const DeviceBuffer<float> &d_inv_T,
                    const DeviceBuffer<uint32_t> &d_err, const DeviceBuffer<kernels::EmbeddingError> &d_emb,
                    const TestRefs &ref, int64_t T, int64_t n_valid, int32_t k_thr, float margin,
-                   const kernels::RabitqHeadConfig &cfg, const char *label, hipStream_t stream) {
+                   const kernels::RabitqHeadConfig &cfg, const char *label, hipStream_t stream,
+                   const kernels::LogitsLora *lora = nullptr) {
     kernels::RabitqHead h = kernels::build_rabitq_head(d_w.view(), cfg, 8);
     const size_t ws_b = kernels::rabitq_workspace_bytes(T, h.N_pad, h.K, h.x_bits, kernels::kRabitqDefaultSurv0Cap,
                                                       kernels::kRabitqDefaultSurv1Cap, kernels::kRabitqDefaultSurv2Cap,
@@ -117,7 +120,7 @@ void verify_config(const Q8Device &d_w, const DeviceBuffer<uint16_t> &d_x, const
 
     kernels::rabitq_head_forward(d_x.get(), h, d_w.view(), T, n_valid, k_thr, margin, d_inv_T.get(), d_err.get(),
                                  d_err.get() + 3, d_err.get() + 6, d_emb.get(), d_cands.get(), d_nan.get(),
-                                 d_picks.get(), d_ws.get(), ws_b, stream, d_u_miss.get());
+                                 d_picks.get(), d_ws.get(), ws_b, stream, d_u_miss.get(), lora);
     FAF_HIP_CHECK(hipStreamSynchronize(stream), "sync rq");
 
     const auto got_cands = d_cands.to_host();
@@ -248,6 +251,36 @@ void test_correctness_and_edge_cases(hipStream_t stream) {
     DeviceBuffer<kernels::EmbeddingError> d_emb = DeviceBuffer<kernels::EmbeddingError>::from_host(h_emb, "test_rq_emb");
 
     const TestRefs ref = run_full_q8_ref(d_x, d_w, T, n_valid, d_inv_T, d_err, d_emb, stream);
+#ifdef FAF_EXPERIMENTAL_RABITQ_LORA
+    {
+        // Promote a row outside the original top cluster. The grouped and
+        // vocabulary-wide layouts must agree even at non-unit strength.
+        constexpr int rank = 37, classes = 961;
+        std::vector<uint16_t> compact(classes * rank), ids(N), b(N * rank), bt(N * rank);
+        std::vector<float> z(T * rank);
+        for (auto &v : compact) v = faf::f32_to_bf16_bits(gauss(rng));
+        for (auto &v : z) v = gauss(rng);
+        compact[0] = faf::f32_to_bf16_bits(512.0f);
+        for (int t = 0; t < T; ++t) z[t * rank] = 1.0f;
+        for (int id = 0; id < N; ++id) {
+            ids[id] = id == 42 ? 0 : 1 + id % (classes - 1);
+            for (int j = 0; j < rank; ++j)
+                bt[j * N + id] = b[id * rank + j] = compact[ids[id] * rank + j];
+        }
+        auto d_ids = DeviceBuffer<uint16_t>::from_host(ids, "ids");
+        auto d_compact = DeviceBuffer<uint16_t>::from_host(compact, "compact");
+        auto d_b = DeviceBuffer<uint16_t>::from_host(b, "b");
+        auto d_bt = DeviceBuffer<uint16_t>::from_host(bt, "bt");
+        auto d_z = DeviceBuffer<float>::from_host(z, "z");
+        const kernels::LogitsLora lora{d_b.get(), d_bt.get(), N, d_z.get(), rank, 0.8f,
+                                       d_ids.get(), d_compact.get(), classes};
+        const auto dense = run_full_q8_ref(d_x, d_w, T, n_valid, d_inv_T, d_err, d_emb, stream, &lora);
+        FAF_CHECK(dense.cands.front().id == 42 && ref.cands.front().id != 42, "LoRA promotion setup");
+        for (int k : {1, 20})
+            verify_config(d_w, d_x, d_inv_T, d_err, d_emb, dense, T, n_valid, k, k == 1 ? -2.0f : 0.0f,
+                          {1024, 6, 8.5f, 1.0f, true, 0.0f, false}, "grouped LoRA", stream, &lora);
+    }
+#endif
     // Verify tie was picked as lowest id (123 < 9999)
     FAF_CHECK(ref.cands[static_cast<size_t>(1 * kernels::kLogitCands)].id == 123, "tie setup broken");
 

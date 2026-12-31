@@ -1106,13 +1106,14 @@ int run_with_arch(const ServerSettings &settings, const std::string &weights, co
             char fp[32];
             std::snprintf(fp, sizeof fp, "+lora_%016llx", (unsigned long long)full_lora->fingerprint);
             lora_key = fp;
+            if (model.has_lm_head_lora() && model.can_use_lm_rabitq()) lora_key += "_classes";
             slog(LogLevel::Info,
                  "startup: lora source=%s base=%s rank=%lld modules=%zu hidden=%d lm_head=%d scale=%.6g strength=%.6g gpu=%.1fMB rabitq=%s mtp=frozen",
                  full_lora->source.c_str(), full_lora->base_model.empty() ? "-" : full_lora->base_model.c_str(),
                  (long long)full_lora->rank, full_lora->modules.size(),
                  full_lora->has_hidden_layers() ? 1 : 0, full_lora->has_lm_head() ? 1 : 0,
                  (double)full_lora->scale, lora_strength, (double)model.lora_bytes() / 1e6,
-                 (model.has_lm_head_rabitq() && !model.has_lm_head_lora()) ? "on"
+                 model.can_use_lm_rabitq() ? "on"
                      : (model.has_lm_head_rabitq() ? "bypassed" : "off"));
             if (full_lora->rounded > 0)
                 slog(LogLevel::Warning,

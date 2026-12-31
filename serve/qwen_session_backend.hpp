@@ -85,7 +85,7 @@ public:
     // Vision: the model carries the tower when it was built with a vision.faf; the image
     // forward mirrors rows_of, with the block's triples set first (the session checks the continuation).
     bool has_vision() const override { return model_.has_vision(); }
-    bool supports_shortlist() const override { return model_.has_lm_head_rabitq() && !model_.has_lm_head_lora(); }
+    bool supports_shortlist() const override { return model_.can_use_lm_rabitq(); }
     int64_t max_positions() const override { return model_.dims().max_positions(); }
     LogitRows forward_image_prefill(const std::vector<int32_t> &ids, const PrefillImage &image,
                                     const std::vector<int64_t> &pos3, int64_t n_logits, bool cands,

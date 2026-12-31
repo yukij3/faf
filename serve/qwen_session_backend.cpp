@@ -174,6 +174,7 @@ std::string QwenSessionBackend<Traits>::state_fingerprint() const {
         std::snprintf(lbuf, sizeof lbuf, " lora-%016llx",
                       (unsigned long long)model_.lora_fingerprint());
         lora_tag = lbuf;
+        if (model_.has_lm_head_lora() && model_.can_use_lm_rabitq()) lora_tag += " grouped";
     }
     // 8-bit K/V (" kv8"): another state layout - a BF16 entry is dropped at load, never misread (nothing for the
     // activation dtype's K/V, so those entries stay valid).
@@ -208,7 +209,7 @@ std::string QwenSessionBackend<Traits>::describe() const {
                s += ")";
                return s;
            }() : std::string()) +
-           (model_.has_lm_head_rabitq() ? ", lm_head_rabitq" : "") +
+           (model_.can_use_lm_rabitq() ? ", lm_head_rabitq" : "") +
            (model_.has_hidden_lora() ? ", lora r" + std::to_string(model_.lora().rank) + " (" + std::to_string(model_.lora().modules.size()) + " hidden" + (model_.has_lm_head_lora() ? "+lm_head" : "") + ")" : (model_.has_lm_head_lora() ? ", lora r" + std::to_string(model_.lm_head_lora().rank) + " (lm_head)" : std::string())) +
            (ablit_.has_value() ? ", uncensor" : "") +
            (model_.has_vision() ? ", vision tower on" : "") + [&] {

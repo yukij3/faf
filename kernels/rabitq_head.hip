@@ -299,7 +299,41 @@ struct alignas(16) TokenPrep {
     float a_rot_lo;     // z^2 * ||E_lo x||_2^2 / max(1, sub_lo - 1) (0 when sub_lo == 0)
     float z_lo_sum;     // sum(Q_lo (E_lo x)) for mid-rise u - 7.5 offset
     uint32_t is_nan;
+#ifdef FAF_EXPERIMENTAL_RABITQ_LORA
+    const uint16_t *class_ids;
+    const float *class_dots;
+    float scale;
+#endif
+
+    __device__ __forceinline__ float corrected(float value, int64_t id) const {
+#ifdef FAF_EXPERIMENTAL_RABITQ_LORA
+        if (class_ids) return fmaf(scale, class_dots[class_ids[id]], value);
+#endif
+        return value;
+    }
 };
+
+#ifdef FAF_EXPERIMENTAL_RABITQ_LORA
+// Store the unscaled dot. Rounding scale*dot separately would change the
+// final fmaf relative to logits_lora. For fixed dot the FMA is monotone
+// in its addend, so apply it to both endpoints after computing the radius.
+__global__ void prepare_class_dots(LogitsLora lora, float *dots, TokenPrep *preps, int32_t *overflow) {
+    const int t = blockIdx.y;
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= lora.classes) return;
+    float *row = dots + t * kMaxLoraClasses;
+    if (i == 0) {
+        preps[t].class_ids = lora.class_ids;
+        preps[t].class_dots = row;
+        preps[t].scale = lora.scale;
+    }
+    float acc = 0.f;
+    for (int j = 0; j < lora.rank; ++j)
+        acc = fmaf(bf16_bits_to_f32(lora.class_b[i * lora.rank + j]), lora.z[t * lora.rank + j], acc);
+    row[i] = acc;
+    if (!isfinite(acc * lora.scale)) atomicOr(&overflow[t], 8);
+}
+#endif
 
 struct Surv0Entry {
     int32_t row_id;
@@ -958,6 +992,7 @@ __global__ void __launch_bounds__(kBlock)
                                   : (tp.x_min * m0.w + tp.delta * (2.0f * static_cast<float>(dot0[r]) - tp.q_prefix_sum));
             est = y_sub_mr[r] + fmaf(m0.x, c_x, m0.z * tp.xm);
             rid = static_cast<int32_t>(row);
+            est = tp.corrected(est, rid);
         }
         // Warp-shuffle top-seeds_per_shard selection (replaces serial 256-iter loop!).
         for (int s = 0; s < seeds_per_shard; ++s) {
@@ -1034,6 +1069,7 @@ __global__ void __launch_bounds__(kBlock)
             v = 0.0f;
             for (int i = 0; i < KS; ++i) v += part[lr][i];
         }
+        v = tp.corrected(v, rid);
         if (isfinite(v)) {
             atomicMax(&thr_key[t], order_key_hd(v + tp.margin));
         }
@@ -1086,6 +1122,7 @@ __global__ void __launch_bounds__(kBlock)
                     v = 0.0f;
                     for (int i = 0; i < KS; ++i) v += part[lr][i];
                 }
+                v = tp.corrected(v, rid);
             }
             s_val[s] = v;
         }
@@ -1237,8 +1274,8 @@ __global__ void __launch_bounds__(kBlock)
             const float rel_slack = DOT8_K5 ? (tp.slack_scale * m0.x * sqrt_P * tp.x_min + 2e-5f * (1.0f + fabsf(est0)))
                                             : (tp.slack_scale * (1.0f + fabsf(est0)) + 1e-4f);
             const float rad0 = sqrtf(fmaxf(0.0f, var0)) + sub_err + rel_slack;
-            ub0 = est0 + rad0;
-            if constexpr (UPDATE_LB) lb0_local = est0 - rad0 + tp.margin;
+            ub0 = tp.corrected(est0 + rad0, row);
+            if constexpr (UPDATE_LB) lb0_local = tp.corrected(est0 - rad0, row) + tp.margin;
         }
         if constexpr (UPDATE_LB) {
             for (int off = kWave / 2; off > 0; off >>= 1) lb0_local = fmaxf(lb0_local, __shfl_xor(lb0_local, off));
@@ -1325,7 +1362,7 @@ __global__ void __launch_bounds__(kBlock)
         const float rel_slack = DOT8_K5 ? (tp.slack_scale * m1.x * sqrt_K * tp.x_min + 2e-5f * (1.0f + fabsf(est1)))
                                         : (tp.slack_scale * (1.0f + fabsf(est1)) + 1e-4f);
         const float rad1 = sqrtf(fmaxf(0.0f, var1)) + e.sub_err + rel_slack;
-        if (!(est1 + rad1 < thr)) {
+        if (!(tp.corrected(est1 + rad1, row) < thr)) {
             const int32_t pos = atomicAdd(&surv1_cnt[t], 1);
             if (pos < surv1_cap) {
                 surv1_out[static_cast<int64_t>(t) * surv1_cap + pos] = {row, dot1, e.y_base, e.sub_err, e.sub_lo_var};
@@ -1454,7 +1491,7 @@ __global__ void __launch_bounds__(kBlock)
             const float rel_slack = DOT8_K5 ? (tp.slack_scale * m2.x * sqrtf(m2.z) * tp.x_min + 2e-5f * (1.0f + fabsf(est2)))
                                             : (tp.slack_scale * (1.0f + fabsf(est2)) + 1e-4f);
             const float rad2 = sqrtf(fmaxf(0.0f, var2)) + sub_err + rel_slack;
-            if (!(est2 + rad2 < thr)) {
+            if (!(tp.corrected(est2 + rad2, row) < thr)) {
                 const int32_t pos = atomicAdd(&surv2_cnt[t], 1);
                 if (pos < surv2_cap) {
                     surv2_out[static_cast<int64_t>(t) * surv2_cap + pos] = row;
@@ -1528,6 +1565,7 @@ __global__ void __launch_bounds__(kBlock)
                 tot = 0.0f;
                 for (int i = 0; i < KS; ++i) tot += part[lr][i];
             }
+            tot = preps[t].corrected(tot, orig_id);
             if (isnan(tot)) atomicOr(&row_nan_out[t], 1u);
             out_vals[static_cast<int64_t>(t) * surv2_cap + m] = tot;
             out_ids[static_cast<int64_t>(t) * surv2_cap + m] = orig_id;
@@ -1714,6 +1752,7 @@ __global__ void __launch_bounds__(kBlock)
 }
 
 struct WsLayout {
+    size_t off_class_dots = 0;
     size_t off_planes = 0;
     size_t off_prep = 0;
     size_t off_nan = 0;
@@ -1746,6 +1785,9 @@ WsLayout compute_ws_layout(int64_t T, int64_t K, int x_bits, int32_t s0, int32_t
         return o;
     };
     const int64_t n_words = K / 32;
+#ifdef FAF_EXPERIMENTAL_RABITQ_LORA
+    l.off_class_dots = alloc(static_cast<size_t>(T * kMaxLoraClasses) * sizeof(float));
+#endif
     l.off_planes = alloc(static_cast<size_t>(T * x_bits * n_words) * sizeof(uint32_t));
     l.off_prep = alloc(static_cast<size_t>(T) * sizeof(TokenPrep));
     l.off_nan = alloc(static_cast<size_t>(T) * sizeof(uint32_t));
@@ -2309,7 +2351,13 @@ void rabitq_head_forward(const void *x_bf16, const RabitqHead &h, const Q8Device
     FAF_CHECK(w_q8.N == h.N && w_q8.K == h.K, fn, ": Q8 shape mismatch");
     FAF_CHECK(surv0_cap >= 1 && surv1_cap >= 1 && surv2_cap >= 1 && surv2_cap <= 8128, fn,
               ": invalid surv caps (surv2_cap must fit 64 KiB LDS <= 8128)");
-    FAF_CHECK(lora == nullptr, fn, ": LoRA not yet supported directly in rabitq_head_forward");
+#ifdef FAF_EXPERIMENTAL_RABITQ_LORA
+    FAF_CHECK(!lora || (lora->classes > 0 && lora->classes <= kMaxLoraClasses && lora->class_ids &&
+                        lora->class_b && lora->z && lora->b_t_ld == h.N && std::isfinite(lora->scale) &&
+                        lora->rank > 0 && lora->rank <= kLogitsLoraMaxRank), fn, ": invalid grouped LoRA");
+#else
+    FAF_CHECK(!lora, fn, ": grouped LoRA requires FAF_EXPERIMENTAL_RABITQ_LORA");
+#endif
     FAF_CHECK(out_cands != nullptr || out_picks != nullptr, fn, ": output required");
     if (out_picks != nullptr) {
         FAF_CHECK(inv_T_dev && router_err && expert_err && attn_err && emb_err, fn,
@@ -2392,6 +2440,13 @@ void rabitq_head_forward(const void *x_bf16, const RabitqHead &h, const Q8Device
             static_cast<const uint16_t *>(x_bf16), sub_e_p, sub_z, h.sub_R, h.sub_hi, sub_lo_norm2, sub_lo_sum,
             h.sub_lo, mean_p, h.mean_scale, icol_p, h.rot_signs.get(), h.K, h.P, h.z, margin, h.seed, planes, preps,
             row_nan, thr_key, surv0_cnt, surv1_cnt, surv2_cnt, overflow, u_miss, T);
+#ifdef FAF_EXPERIMENTAL_RABITQ_LORA
+        if (lora) {
+            const dim3 grid((lora->classes + 127) / 128, static_cast<unsigned>(T));
+            prepare_class_dots<<<grid, 128, 0, stream>>>(
+                *lora, reinterpret_cast<float *>(base + l.off_class_dots), preps, overflow);
+        }
+#endif
         auto launch_mr = [&](auto mr_c) {
             constexpr int MR = decltype(mr_c)::value;
             const unsigned gy = static_cast<unsigned>((T + MR - 1) / MR);

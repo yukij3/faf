@@ -1,5 +1,8 @@
 #include "runtime/qwen4exp.hpp"
 
+#include <string_view>
+#include <unordered_map>
+
 #include "runtime/head_build.hpp"
 #include "runtime/kv_session_helpers.hpp"
 #include "runtime/mtp_inputs.hpp"
@@ -348,6 +351,30 @@ void Qwen4ExpModel::make_lm_head_rabitq(const kernels::RabitqHeadConfig &cfg, in
     lm_head_rabitq_ = kernels::build_rabitq_head(lm_head_.q8, cfg, threads);
 }
 
+#ifdef FAF_EXPERIMENTAL_RABITQ_LORA
+// Compare the original BF16 bytes, including the sign of zero. Views point
+// into the immutable host module and live only for the duration of upload.
+static void upload_lora_classes(const LoraModule &m, LmHeadLoraDevice &dev) {
+    std::unordered_map<std::string_view, uint16_t> rows;
+    std::vector<uint16_t> ids, unique;
+    ids.reserve(m.out_dim);
+    for (int64_t token = 0; token < m.out_dim; ++token) {
+        const uint16_t *row = m.b_bf16.data() + token * m.rank;
+        const std::string_view bytes(reinterpret_cast<const char *>(row), m.rank * sizeof(uint16_t));
+        auto [it, inserted] = rows.emplace(bytes, static_cast<uint16_t>(rows.size()));
+        if (inserted) {
+            if (rows.size() > kernels::kMaxLoraClasses) return;
+            unique.insert(unique.end(), row, row + m.rank);
+        }
+        ids.push_back(it->second);
+    }
+    dev.class_ids = DeviceBuffer<uint16_t>::from_host(ids, "lm_head.lora_class_ids");
+    dev.class_b = DeviceBuffer<uint16_t>::from_host(unique, "lm_head.lora_class_b");
+    dev.classes = static_cast<int>(rows.size());
+    dev.bytes += (ids.size() + unique.size()) * sizeof(uint16_t);
+}
+#endif
+
 LmHeadLoraDevice upload_lm_head_lora(const LoraModule &m, float scale, uint64_t fingerprint, int64_t d, int64_t vocab,
                                      const std::string &source, const std::string &base_model) {
     static_assert(kLmHeadLoraMaxRank == kernels::kLogitsLoraMaxRank, "the loader's rank limit is the kernel's");
@@ -374,6 +401,9 @@ LmHeadLoraDevice upload_lm_head_lora(const LoraModule &m, float scale, uint64_t 
         for (int64_t j = 0; j < m.rank; ++j) b_t[(size_t)(j * m.out_dim + id)] = m.b_bf16[(size_t)(id * m.rank + j)];
     dev.b_t_bf16 = DeviceBuffer<uint16_t>::from_host(b_t, "lm_head.lora_B^T");
     dev.bytes = (m.a_bf16.size() + m.b_bf16.size() + b_t.size()) * sizeof(uint16_t);
+#ifdef FAF_EXPERIMENTAL_RABITQ_LORA
+    upload_lora_classes(m, dev);
+#endif
     return dev;
 }
 
@@ -3403,8 +3433,8 @@ std::vector<float> Qwen4ExpSession::forward_batch(std::vector<BatchRun> &batch, 
     last_n_logits_ = n_logits;
     const bool cands = cand_n_valid > 0 && n_logits > 0;
     const bool lora = n_logits > 0 && m_.has_lm_head_lora();
-    const bool use_lm_rabitq = cands && m_.has_lm_head_rabitq() && act == Act::BF16 && mask_rows == 0 &&
-                               bias_n == 0 && !lora && n_logits <= kernels::kRabitqMaxBatchT &&
+    const bool use_lm_rabitq = cands && m_.can_use_lm_rabitq() && act == Act::BF16 && mask_rows == 0 &&
+                               bias_n == 0 && n_logits <= kernels::kRabitqMaxBatchT &&
                                [&]() {
                                    const auto &rq = m_.lm_head_rabitq();
                                    const size_t pass_b =
@@ -3455,7 +3485,8 @@ std::vector<float> Qwen4ExpSession::forward_batch(std::vector<BatchRun> &batch, 
             kernels::rabitq_head_forward(logits_src, rq, m_.lm_head().q8, n_logits, std::min(cand_n_valid, rq.N),
                                          rq_k_thr_, rq_margin_, nullptr, nullptr, nullptr, nullptr, nullptr, cd,
                                          nan_ptr, nullptr, rabitq_ws_.get(), rabitq_ws_bytes_, stream_,
-                                         rabitq_umiss_dev_.get(), nullptr, kernels::kRabitqDefaultSurv0Cap,
+                                         rabitq_umiss_dev_.get(), lora ? &lora_rows : nullptr,
+                                         kernels::kRabitqDefaultSurv0Cap,
                                          kernels::kRabitqDefaultSurv1Cap, kernels::kRabitqDefaultSurv2Cap,
                                          rq_seed_clamp_k_);
         }
@@ -4268,7 +4299,8 @@ kernels::LogitsLora Qwen4ExpSession::lm_head_lora_rows(const void *h, int64_t ro
     const size_t need = (size_t)(kMaxLogits * l.rank);
     if (lora_z_.size() < need) lora_z_ = DeviceBuffer<float>(need, "lm_head LoRA z");
     kernels::linear_bf16w(h, l.a_bf16.get(), lora_z_.get(), rows, l.rank, m_.dims().d, m_.act(), Act::F32, stream_);
-    return {l.b_bf16.get(), l.b_t_bf16.get(), l.vocab, lora_z_.get(), l.rank, l.scale};
+    return {l.b_bf16.get(), l.b_t_bf16.get(), l.vocab, lora_z_.get(), l.rank, l.scale,
+            l.class_ids.get(), l.class_b.get(), l.classes};
 }
 
 std::vector<uint16_t> Qwen4ExpSession::capture_calibration_hidden_states(const std::vector<int32_t> &prompt_ids,

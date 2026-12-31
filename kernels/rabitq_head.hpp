@@ -149,7 +149,7 @@ size_t rabitq_workspace_bytes(int64_t max_T, int64_t N_pad, int64_t K, int x_bit
 //                 UPDATE_LB = true in Stage 0 (deterministically prevents surv2 overflow on flat rows!).
 //   out_u_miss: optional [T] device buffer receiving proved upper bound on skipped rows (also available via shortlist).
 //   out_picks:  note p_top1 is normalized over Stage-2 survivors only (not full vocab) and requires k_thr >= 2 for second_v.
-//   lora:    optional LM-head LoRA (currently fail-closed fallback if non-null; handle at caller or pass null).
+//   lora:    optional grouped LM-head LoRA in experimental builds. Pass null for the base head.
 void rabitq_head_forward(const void *x_bf16, const RabitqHead &h, const Q8DeviceView &w_q8, int64_t T,
                          int64_t n_valid, int32_t k_thr, float margin, const float *inv_T_dev,
                          const uint32_t *router_err, const uint32_t *expert_err, const uint32_t *attn_err,

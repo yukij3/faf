@@ -29,6 +29,8 @@ namespace faf::kernels {
 
 constexpr int64_t kLogitsLoraMaxRank = 256;
 
+constexpr int kMaxLoraClasses = 1024;
+
 struct LogitsLora {
     const uint16_t *b = nullptr;    // lora_B [ids, rank] BF16 on the device, row = token id (draft2s's gather)
     const uint16_t *b_t = nullptr;  // lora_B^T [rank, ids] BF16 on the device, row = rank j, ids consecutive
@@ -36,6 +38,9 @@ struct LogitsLora {
     const float *z = nullptr;       // [rows, rank] FP32 on the device: A * h of each logits row
     int64_t rank = 0;               // 1..kLogitsLoraMaxRank
     float scale = 0.0f;             // the adapter's lora_alpha / r times the configured strength; finite
+    const uint16_t *class_ids = nullptr;  // [vocab], indexes identical BF16 rows of B
+    const uint16_t *class_b = nullptr;    // [classes, rank]
+    int classes = 0;
 };
 
 // logits [rows, ld] FP32 on the device. Ids [0, n) of every row get the delta: 1 <= n <= ld, and l.b / l.b_t hold at

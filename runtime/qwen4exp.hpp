@@ -106,6 +106,9 @@ struct LmHeadLoraDevice {
     DeviceBuffer<uint16_t> a_bf16;  // lora_A [rank, d]
     DeviceBuffer<uint16_t> b_bf16;  // lora_B [vocab, rank]: the two-stage head's gathered candidates
     DeviceBuffer<uint16_t> b_t_bf16;  // lora_B^T [rank, vocab]: the whole rows' delta (kernels/logits_lora.hip)
+    DeviceBuffer<uint16_t> class_ids;
+    DeviceBuffer<uint16_t> class_b;
+    int classes = 0;
     size_t bytes = 0;
     uint64_t fingerprint = 0;       // LmHeadLora::fingerprint
 };
@@ -221,8 +224,8 @@ public:
     // (kernels/logits_lora.hpp) - the quantized head is not touched, so a model without an adapter is exactly the
     // model (no launch, no buffer), and one with it keeps its head's rows as loaded.
     //   - Every logits row the trunk's LM head makes gets it (Qwen4ExpSession::forward_batch: decode, a prefill's
-    //     sampled rows, verify rows, batched runs; candidates and full rows alike; when an adapter is attached,
-    //     lm_head_rabitq is bypassed to the dense full Q8 head so logits_lora applies directly).
+    //     sampled rows, verify rows, batched runs; candidates and full rows alike). Default builds use
+    //     dense logits_lora for head adapters. Experimental builds can group identical B rows.
     //   - The MTP draft heads do not: a draft only proposes, the verify decides every token from the corrected
     //     rows, so the output is the same either way and a draft step keeps its launches. What it costs is a
     //     rejected draft where the delta moves the verify's pick past the draft's.
@@ -231,6 +234,9 @@ public:
     // sessions read it without locking).
     void set_lora(const LoraAdapter &adapter);
     bool has_lm_head_lora() const { return lm_head_lora_.rank > 0; }
+    bool can_use_lm_rabitq() const {
+        return has_lm_head_rabitq() && (!has_lm_head_lora() || lm_head_lora_.classes > 0);
+    }
     const LmHeadLoraDevice &lm_head_lora() const { return lm_head_lora_; }
     bool has_lora() const { return lora_.has_any() || has_lm_head_lora(); }
     bool has_hidden_lora() const { return lora_.has_hidden(); }
