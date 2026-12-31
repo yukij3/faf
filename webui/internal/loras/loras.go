@@ -33,8 +33,8 @@ import (
 
 const (
 	Subdir          = "loras"
-	ConfigMaxBytes  = 4 << 20   // 4 MiB, matches serve/lm_head_lora.cpp
-	WeightsMaxBytes = 2 << 30   // 2 GiB safety cap per adapter_model.safetensors
+	ConfigMaxBytes  = 4 << 20           // 4 MiB, matches serve/lm_head_lora.cpp
+	WeightsMaxBytes = 2 << 30           // 2 GiB safety cap per adapter_model.safetensors
 	HeaderMaxBytes  = 100 * 1000 * 1000 // 100 MB safetensors JSON header cap, matches formats/safetensors.cpp
 	SearchCacheTTL  = 10 * time.Minute
 	InspectCacheTTL = 15 * time.Minute
@@ -795,8 +795,11 @@ var allowedLoraTargetNames = map[string]bool{
 	"linear_attn.in_proj_b":        true,
 	"linear_attn.in_proj_a":        true,
 	"linear_attn.out_proj":         true,
+	"shared_expert.gate_proj":      true,
 	"mlp.shared_expert.gate_proj":  true,
+	"shared_expert.up_proj":        true,
 	"mlp.shared_expert.up_proj":    true,
+	"shared_expert.down_proj":      true,
 	"mlp.shared_expert.down_proj":  true,
 	"wq":                           true,
 	"wk":                           true,
@@ -850,8 +853,11 @@ var loraLayerSubpaths = map[string]bool{
 	"linear_attn.in_proj_b":           true,
 	"linear_attn.in_proj_a":           true,
 	"linear_attn.out_proj":            true,
+	"shared_expert.gate_proj":         true,
 	"mlp.shared_expert.gate_proj":     true,
+	"shared_expert.up_proj":           true,
 	"mlp.shared_expert.up_proj":       true,
+	"shared_expert.down_proj":         true,
 	"mlp.shared_expert.down_proj":     true,
 	"mlp.shared_experts.w1":           true,
 	"mlp.shared_experts.w2":           true,
